@@ -50,8 +50,10 @@ int main() {
 
     int overall_start = time();
 
+    // Spawn suites with the interpreter that launched this runner.
+    string pike_binary = master()->_pike_file_name;
     foreach (test_suites, string suite_path) {
-        array(string) cmd = ({ "pike", "-Msrc", "-Mtests", suite_path });
+        array(string) cmd = ({ pike_binary, "-Msrc", "-Mtests", suite_path });
         mapping res = Process.run(cmd);
 
         if (res->exit == 0) {
