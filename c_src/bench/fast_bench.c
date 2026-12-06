@@ -3,6 +3,9 @@
  * Multi-Threaded Low-Latency C Benchmark Harness
  */
 
+#define _POSIX_C_SOURCE 200809L
+
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -211,14 +214,14 @@ int main(int argc, char** argv) {
 
     printf("\nBenchmark Completed in %.3f seconds:\n", elapsed_sec);
     printf("  Throughput   : %.2f msg/sec (%.2f MB/sec)\n", throughput_mps, throughput_mb);
-    printf("  Total Sent   : %llu messages (%llu bytes)\n", total_sent, total_bytes);
-    printf("  Latency p50  : %llu us\n", hdr_value_at_percentile(&aggregate, 50.0));
-    printf("  Latency p90  : %llu us\n", hdr_value_at_percentile(&aggregate, 90.0));
-    printf("  Latency p95  : %llu us\n", hdr_value_at_percentile(&aggregate, 95.0));
-    printf("  Latency p99  : %llu us\n", hdr_value_at_percentile(&aggregate, 99.0));
+    printf("  Total Sent   : %" PRIu64 " messages (%" PRIu64 " bytes)\n", total_sent, total_bytes);
+    printf("  Latency p50  : %" PRIu64 " us\n", hdr_value_at_percentile(&aggregate, 50.0));
+    printf("  Latency p90  : %" PRIu64 " us\n", hdr_value_at_percentile(&aggregate, 90.0));
+    printf("  Latency p95  : %" PRIu64 " us\n", hdr_value_at_percentile(&aggregate, 95.0));
+    printf("  Latency p99  : %" PRIu64 " us\n", hdr_value_at_percentile(&aggregate, 99.0));
     printf("  Latency Mean : %.2f us\n", hdr_mean(&aggregate));
-    printf("  Latency Min  : %llu us\n", aggregate.min_value);
-    printf("  Latency Max  : %llu us\n", aggregate.max_value);
+    printf("  Latency Min  : %" PRIu64 " us\n", aggregate.min_value);
+    printf("  Latency Max  : %" PRIu64 " us\n", aggregate.max_value);
     printf("====================================================================\n");
 
     return 0;
