@@ -1,0 +1,31 @@
+name: Binnacle native checks
+on:
+  pull_request:
+    paths:
+      - 'c_src/**'
+      - 'Makefile'
+      - '.github/workflows/native.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'c_src/**'
+      - 'Makefile'
+      - '.github/workflows/native.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test the packaged acceleration library
+        run: |
+          make build CC=gcc
+          gcc -std=c11 -Wall -Wextra c_src/accel/test_accel.c bin/libbinnacle_accel.a -o "$RUNNER_TEMP/test_accel"
+          cd "$RUNNER_TEMP"
+          ./test_accel
