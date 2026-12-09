@@ -89,5 +89,5 @@ check-dashes:
 	fi
 
 clean:
-	@rm -rf $(BIN_DIR) build data *.wal *.log *.snap
-	@echo "Cleaned build and runtime artifacts."
+	@rm -rf "$(BIN_DIR)" build
+	@echo "Cleaned build artifacts; broker data and logs were kept."
