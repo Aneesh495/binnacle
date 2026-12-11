@@ -68,8 +68,15 @@ class BinnacleClient:
                 return True
 
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(timeout)
-            sock.connect((self.host, self.port))
+            try:
+                sock.settimeout(timeout)
+                sock.connect((self.host, self.port))
+            except OSError:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+                raise
             self._sock = sock
 
             # Send CONNECT packet
