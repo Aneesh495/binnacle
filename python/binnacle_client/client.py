@@ -180,12 +180,17 @@ class BinnacleClient:
                 try:
                     pkt = DisconnectPacket(0)
                     self._sock.sendall(pkt.serialize())
-                    self._sock.close()
-                except Exception:
+                except OSError:
+                    # The broker may have already closed its end.
                     pass
                 finally:
-                    self._connected = False
-                    self._sock = None
+                    try:
+                        self._sock.close()
+                    except OSError:
+                        pass
+                    finally:
+                        self._connected = False
+                        self._sock = None
 
     def _read_loop(self) -> None:
         """Background listener reading inbound packets."""

@@ -3,12 +3,14 @@ on:
   pull_request:
     paths:
       - 'c_src/**'
+      - 'python/**'
       - 'Makefile'
       - '.github/workflows/native.yml'
   push:
     branches: [main]
     paths:
       - 'c_src/**'
+      - 'python/**'
       - 'Makefile'
       - '.github/workflows/native.yml'
 
@@ -29,3 +31,5 @@ jobs:
           gcc -std=c11 -Wall -Wextra c_src/accel/test_accel.c bin/libbinnacle_accel.a -o "$RUNNER_TEMP/test_accel"
           cd "$RUNNER_TEMP"
           ./test_accel
+      - name: Test the Python SDK
+        run: PYTHONPATH=python python3 -m unittest discover -s python/tests -v
