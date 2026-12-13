@@ -71,54 +71,56 @@ class BinnacleClient:
             try:
                 sock.settimeout(timeout)
                 sock.connect((self.host, self.port))
-            except OSError:
+                self._sock = sock
+
+                # Send CONNECT packet
+                pkt = ConnectPacket(
+                    client_id=self.client_id,
+                    keep_alive=self.keep_alive,
+                    clean_start=True,
+                    username=self.username,
+                    password=self.password,
+                )
+                self._sock.sendall(pkt.serialize())
+
+                # Read CONNACK
+                header_byte = self._sock.recv(1)
+                if not header_byte:
+                    raise ConnectionError("Server closed connection during handshake")
+
+                pkt_type = header_byte[0] >> 4
+                if pkt_type != PacketType.CONNACK:
+                    raise ConnectionError(f"Expected CONNACK, received packet type {pkt_type}")
+
+                # Read remaining length
+                rem_len_buf = bytearray()
+                while True:
+                    b = self._sock.recv(1)
+                    rem_len_buf.extend(b)
+                    if (b[0] & 0x80) == 0:
+                        break
+
+                rem_len, _ = decode_varint(bytes(rem_len_buf))
+                connack_body = self._recv_exact(rem_len)
+                if len(connack_body) < 2:
+                    raise ConnectionError("Truncated CONNACK packet")
+
+                # Check reason code (offset 1 in MQTT 5)
+                reason_code = connack_body[1]
+                if reason_code != 0:
+                    raise ConnectionRefusedError(f"CONNACK rejected with reason code {reason_code}")
+
+                sock.settimeout(None)
+            except Exception:
+                self._sock = None
                 try:
                     sock.close()
                 except OSError:
                     pass
                 raise
-            self._sock = sock
-
-            # Send CONNECT packet
-            pkt = ConnectPacket(
-                client_id=self.client_id,
-                keep_alive=self.keep_alive,
-                clean_start=True,
-                username=self.username,
-                password=self.password,
-            )
-            self._sock.sendall(pkt.serialize())
-
-            # Read CONNACK
-            header_byte = self._sock.recv(1)
-            if not header_byte:
-                raise ConnectionError("Server closed connection during handshake")
-
-            pkt_type = header_byte[0] >> 4
-            if pkt_type != PacketType.CONNACK:
-                raise ConnectionError(f"Expected CONNACK, received packet type {pkt_type}")
-
-            # Read remaining length
-            rem_len_buf = bytearray()
-            while True:
-                b = self._sock.recv(1)
-                rem_len_buf.extend(b)
-                if (b[0] & 0x80) == 0:
-                    break
-
-            rem_len, _ = decode_varint(bytes(rem_len_buf))
-            connack_body = self._recv_exact(rem_len)
-            if len(connack_body) < 2:
-                raise ConnectionError("Truncated CONNACK packet")
-
-            # Check reason code (offset 1 in MQTT 5)
-            reason_code = connack_body[1]
-            if reason_code != 0:
-                raise ConnectionRefusedError(f"CONNACK rejected with reason code {reason_code}")
 
             self._connected = True
             self._running = True
-            self._sock.settimeout(None)
 
             # Start RX and ping threads
             self._rx_thread = threading.Thread(target=self._read_loop, daemon=True)
