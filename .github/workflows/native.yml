@@ -4,6 +4,8 @@ on:
     paths:
       - 'c_src/**'
       - 'python/**'
+      - 'pyproject.toml'
+      - 'LICENSE'
       - 'Makefile'
       - '.github/workflows/native.yml'
   push:
@@ -11,6 +13,8 @@ on:
     paths:
       - 'c_src/**'
       - 'python/**'
+      - 'pyproject.toml'
+      - 'LICENSE'
       - 'Makefile'
       - '.github/workflows/native.yml'
 
@@ -33,3 +37,12 @@ jobs:
           ./test_accel
       - name: Test the Python SDK
         run: PYTHONPATH=python python3 -m unittest discover -s python/tests -v
+      - name: Build and test the installed Python SDK
+        run: |
+          set -eu
+          python3 -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/wheels" .
+          python3 -m pip install --no-index --no-deps --target "$RUNNER_TEMP/sdk" "$RUNNER_TEMP"/wheels/*.whl
+          cp -r python/tests "$RUNNER_TEMP/sdk-tests"
+          cd "$RUNNER_TEMP"
+          PYTHONPATH="$RUNNER_TEMP/sdk" python3 -c 'import binnacle_client; from importlib.metadata import version; assert version("binnacle-mqtt-sdk") == binnacle_client.__version__'
+          PYTHONPATH="$RUNNER_TEMP/sdk" python3 -m unittest discover -s sdk-tests -v
