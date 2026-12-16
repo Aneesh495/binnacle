@@ -24,34 +24,33 @@ void hdr_record(hdr_histogram_t* hist, uint64_t value) {
     if (value < hist->min_value) hist->min_value = value;
     if (value > hist->max_value) hist->max_value = value;
 
-    /* Logarithmic bucket index mapping */
-    int bucket = 0;
-    uint64_t v = value;
-    while (v > 1023 && bucket < 50) {
-        v >>= 1;
-        bucket++;
+    /* Keep 0..31 exact, then use 16 ordered sub-buckets per power of two. */
+    unsigned shift = 0;
+    uint64_t significant = value;
+    while (significant >= 32) {
+        significant >>= 1;
+        shift++;
     }
-
-    int idx = (bucket * 16 + (v & 0x0F)) % 1024;
-    hist->counts[idx]++;
+    const size_t index = shift == 0
+        ? (size_t)significant
+        : 32 + (shift - 1) * 16 + ((size_t)significant - 16);
+    hist->counts[index]++;
 }
 
 uint64_t hdr_value_at_percentile(const hdr_histogram_t* hist, double percentile) {
-    if (!hist || hist->total_count == 0) return 0;
+    if (!hist || hist->total_count == 0 || percentile != percentile) return 0;
+    if (percentile <= 0.0) return hist->min_value;
+    if (percentile >= 100.0) return hist->max_value;
 
-    double target = (percentile / 100.0) * (double)hist->total_count;
+    const long double target = (long double)percentile * hist->total_count / 100.0L;
     uint64_t accum = 0;
-
-    for (int i = 0; i < 1024; i++) {
+    for (size_t i = 0; i < sizeof(hist->counts) / sizeof(hist->counts[0]); i++) {
         accum += hist->counts[i];
-        if ((double)accum >= target) {
-            /* Linear interpolate bucket value */
-            int b = i / 16;
-            uint64_t val = (uint64_t)(i % 16) << b;
-            return val;
+        if (hist->counts[i] != 0 && (long double)accum >= target) {
+            const uint64_t lower = i < 32 ? i : ((uint64_t)(16 + i % 16) << (i / 16 - 1));
+            return lower < hist->min_value ? hist->min_value : lower;
         }
     }
-
     return hist->max_value;
 }
 

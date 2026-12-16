@@ -35,6 +35,10 @@ jobs:
           gcc -std=c11 -Wall -Wextra c_src/accel/test_accel.c bin/libbinnacle_accel.a -o "$RUNNER_TEMP/test_accel"
           cd "$RUNNER_TEMP"
           ./test_accel
+      - name: Verify benchmark histogram ordering and bounds
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror c_src/bench/test_hdr_histogram.c c_src/bench/hdr_histogram.c -o "$RUNNER_TEMP/test_hdr"
+          "$RUNNER_TEMP/test_hdr"
       - name: Test the Python SDK
         run: PYTHONPATH=python python3 -m unittest discover -s python/tests -v
       - name: Build and test the installed Python SDK
