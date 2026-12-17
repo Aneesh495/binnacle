@@ -123,7 +123,7 @@ class BinnacleClient:
             self._running = True
 
             # Start RX and ping threads
-            self._rx_thread = threading.Thread(target=self._read_loop, daemon=True)
+            self._rx_thread = threading.Thread(target=self._read_loop, args=(sock,), daemon=True)
             self._rx_thread.start()
 
             if self.keep_alive > 0:
@@ -132,10 +132,11 @@ class BinnacleClient:
 
             return True
 
-    def _recv_exact(self, length: int) -> bytes:
+    def _recv_exact(self, length: int, sock: Optional[socket.socket] = None) -> bytes:
+        source = self._sock if sock is None else sock
         data = bytearray()
         while len(data) < length:
-            chunk = self._sock.recv(length - len(data))
+            chunk = source.recv(length - len(data))
             if not chunk:
                 raise ConnectionError("Connection lost while reading data")
             data.extend(chunk)
@@ -201,11 +202,15 @@ class BinnacleClient:
                         self._connected = False
                         self._sock = None
 
-    def _read_loop(self) -> None:
+    def _read_loop(self, sock: Optional[socket.socket] = None) -> None:
         """Background listener reading inbound packets."""
+        if sock is None:
+            sock = self._sock
+        if sock is None:
+            return
         try:
-            while self._running and self._sock:
-                header_byte = self._sock.recv(1)
+            while self._running and self._sock is sock:
+                header_byte = sock.recv(1)
                 if not header_byte:
                     break
 
@@ -215,7 +220,7 @@ class BinnacleClient:
                 # Read remaining length
                 rem_len_buf = bytearray()
                 while True:
-                    b = self._sock.recv(1)
+                    b = sock.recv(1)
                     if not b:
                         return
                     rem_len_buf.extend(b)
@@ -223,7 +228,7 @@ class BinnacleClient:
                         break
 
                 rem_len, _ = decode_varint(bytes(rem_len_buf))
-                body = self._recv_exact(rem_len)
+                body = self._recv_exact(rem_len, sock)
 
                 if pkt_type == PacketType.PUBLISH:
                     self._handle_publish(flags, body)
@@ -237,7 +242,14 @@ class BinnacleClient:
         except Exception:
             pass
         finally:
-            self._connected = False
+            with self._lock:
+                if self._sock is sock:
+                    self._connected = self._running = False
+                    self._sock = None
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
 
     def _handle_publish(self, flags: int, body: bytes) -> None:
         """Parse and dispatch inbound PUBLISH message."""
