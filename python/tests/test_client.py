@@ -61,3 +61,40 @@ class ConnectTests(unittest.TestCase):
         closed.close.assert_called_once_with()
         self.assertIsNone(client._sock)
         self.assertFalse(client._connected)
+
+
+class ReaderTeardownTests(unittest.TestCase):
+    def test_normal_broker_eof_releases_active_socket(self):
+        client = BinnacleClient("fixture")
+        ended = Mock()
+        ended.recv.return_value = b""
+        client._sock = ended
+        client._connected = client._running = True
+
+        client._read_loop()
+
+        ended.close.assert_called_once_with()
+        self.assertIsNone(client._sock)
+        self.assertFalse(client._connected)
+        self.assertFalse(client._running)
+
+    def test_finishing_old_read_does_not_clear_replacement_connection(self):
+        client = BinnacleClient("fixture")
+        previous, replacement = Mock(), Mock()
+        client._sock = previous
+        client._connected = client._running = True
+
+        def finish_previous_read(size):
+            client.disconnect()
+            client._sock = replacement
+            client._connected = client._running = True
+            return b""
+
+        previous.recv.side_effect = finish_previous_read
+        client._read_loop()
+
+        previous.close.assert_called_once_with()
+        replacement.close.assert_not_called()
+        self.assertIs(client._sock, replacement)
+        self.assertTrue(client._connected)
+        self.assertTrue(client._running)
