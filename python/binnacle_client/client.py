@@ -127,7 +127,7 @@ class BinnacleClient:
             self._rx_thread.start()
 
             if self.keep_alive > 0:
-                self._ping_thread = threading.Thread(target=self._keepalive_loop, daemon=True)
+                self._ping_thread = threading.Thread(target=self._keepalive_loop, args=(sock,), daemon=True)
                 self._ping_thread.start()
 
             return True
@@ -288,16 +288,20 @@ class BinnacleClient:
             except Exception:
                 pass
 
-    def _keepalive_loop(self) -> None:
-        """Periodic keepalive ping sender."""
+    def _keepalive_loop(self, sock: Optional[socket.socket] = None) -> None:
+        """Send keepalives only for the connection that started this worker."""
+        if sock is None:
+            sock = self._sock
+        if sock is None:
+            return
         interval = max(1, self.keep_alive // 2)
         while self._running:
             time.sleep(interval)
             with self._lock:
-                if not self._running or not self._connected or not self._sock:
+                if not self._running or not self._connected or self._sock is not sock:
                     break
                 try:
                     pkt = PingReqPacket()
-                    self._sock.sendall(pkt.serialize())
+                    sock.sendall(pkt.serialize())
                 except Exception:
                     break

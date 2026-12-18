@@ -98,3 +98,23 @@ class ReaderTeardownTests(unittest.TestCase):
         self.assertIs(client._sock, replacement)
         self.assertTrue(client._connected)
         self.assertTrue(client._running)
+
+
+class KeepaliveTests(unittest.TestCase):
+    def test_old_keepalive_does_not_ping_replacement_connection(self):
+        client = BinnacleClient("fixture", keep_alive=20)
+        previous, replacement = Mock(), Mock()
+        client._sock = previous
+        client._connected = client._running = True
+
+        def clock_tick(_):
+            client._sock = replacement
+            replacement.sendall.side_effect = BrokenPipeError("stop stale loop")
+
+        with patch("binnacle_client.client.time.sleep", side_effect=clock_tick):
+            client._keepalive_loop()
+
+        replacement.sendall.assert_not_called()
+        previous.sendall.assert_not_called()
+        self.assertIs(client._sock, replacement)
+        self.assertTrue(client._connected)
