@@ -63,6 +63,20 @@ class ConnectTests(unittest.TestCase):
         self.assertFalse(client._connected)
 
 
+    def test_broker_eof_during_connack_length_closes_socket(self):
+        for reads in ([b"\x20", b""], [b"\x20", b"\x80", b""]):
+            with self.subTest(reads=reads):
+                client = BinnacleClient("fixture", keep_alive=0)
+                dropped = Mock()
+                dropped.recv.side_effect = reads
+                with patch("binnacle_client.client.socket.socket", return_value=dropped):
+                    with self.assertRaisesRegex(ConnectionError, "CONNACK length"):
+                        client.connect()
+                dropped.close.assert_called_once_with()
+                self.assertIsNone(client._sock)
+                self.assertFalse(client._connected)
+
+
 class ReaderTeardownTests(unittest.TestCase):
     def test_normal_broker_eof_releases_active_socket(self):
         client = BinnacleClient("fixture")

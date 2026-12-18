@@ -96,6 +96,8 @@ class BinnacleClient:
                 rem_len_buf = bytearray()
                 while True:
                     b = self._sock.recv(1)
+                    if not b:
+                        raise ConnectionError("Server closed connection during CONNACK length")
                     rem_len_buf.extend(b)
                     if (b[0] & 0x80) == 0:
                         break
