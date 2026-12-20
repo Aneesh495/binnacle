@@ -132,3 +132,39 @@ class KeepaliveTests(unittest.TestCase):
         previous.sendall.assert_not_called()
         self.assertIs(client._sock, replacement)
         self.assertTrue(client._connected)
+
+
+class PublishCallbackTests(unittest.TestCase):
+    @staticmethod
+    def deliver(client, topic):
+        from binnacle_client.protocol import encode_string
+
+        client._handle_publish(0, encode_string(topic) + b"\x00payload")
+
+    def test_exact_and_wildcard_callbacks_receive_the_same_message(self):
+        client = BinnacleClient("fixture")
+        exact, single, multi, default = Mock(), Mock(), Mock(), Mock()
+        client.add_topic_callback("devices/a/temp", exact)
+        client.add_topic_callback("devices/+/temp", single)
+        client.add_topic_callback("devices/#", multi)
+        client.set_default_callback(default)
+        self.deliver(client, "devices/a/temp")
+        for callback in (exact, single, multi):
+            callback.assert_called_once_with("devices/a/temp", b"payload")
+        default.assert_not_called()
+
+    def test_wildcard_level_boundaries_and_system_topics(self):
+        client = BinnacleClient("fixture")
+        parent, single, generic, system = Mock(), Mock(), Mock(), Mock()
+        client.add_topic_callback("devices/#", parent)
+        client.add_topic_callback("devices/+", single)
+        client.add_topic_callback("#", generic)
+        client.add_topic_callback("$SYS/#", system)
+        self.deliver(client, "devices")
+        parent.assert_called_once_with("devices", b"payload")
+        single.assert_not_called()
+        self.deliver(client, "devices/")
+        single.assert_called_once_with("devices/", b"payload")
+        self.deliver(client, "$SYS/broker")
+        system.assert_called_once_with("$SYS/broker", b"payload")
+        self.assertEqual(generic.call_count, 2)
