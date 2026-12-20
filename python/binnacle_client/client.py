@@ -20,6 +20,20 @@ from .protocol import (
 )
 
 
+def _matches_topic_filter(topic_filter: str, topic_levels: List[str]) -> bool:
+    levels = topic_filter.split("/")
+    if topic_levels[0].startswith("$") and levels[0] in ("+", "#"):
+        return False
+    for index, level in enumerate(levels):
+        if level == "#" and index == len(levels) - 1:
+            return True
+        if index >= len(topic_levels):
+            return False
+        if level != "+" and level != topic_levels[index]:
+            return False
+    return len(topic_levels) == len(levels)
+
+
 class BinnacleClient:
     """
     High-level client for Binnacle broker.
@@ -56,6 +70,7 @@ class BinnacleClient:
         self._default_callback = cb
 
     def add_topic_callback(self, topic: str, cb: Callable[[str, bytes], None]) -> None:
+        """Register a callback for an exact topic or an MQTT wildcard filter."""
         with self._lock:
             if topic not in self._callbacks:
                 self._callbacks[topic] = []
@@ -272,10 +287,14 @@ class BinnacleClient:
         payload = body[offset:]
 
         # Dispatch callbacks
-        matched_cbs = []
+        topic_levels = topic.split("/")
         with self._lock:
-            if topic in self._callbacks:
-                matched_cbs.extend(self._callbacks[topic])
+            matched_cbs = list(self._callbacks.get(topic, ()))
+            for topic_filter, callbacks in self._callbacks.items():
+                if topic_filter == topic or not ("+" in topic_filter or "#" in topic_filter):
+                    continue
+                if _matches_topic_filter(topic_filter, topic_levels):
+                    matched_cbs.extend(callbacks)
             def_cb = self._default_callback
 
         for cb in matched_cbs:
