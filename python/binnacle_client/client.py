@@ -167,6 +167,8 @@ class BinnacleClient:
         retain: bool = False,
     ) -> int:
         """Publish payload to topic."""
+        if not isinstance(qos, int) or qos not in (0, 1, 2):
+            raise ValueError("QoS must be 0, 1, or 2")
         with self._lock:
             if not self._connected or not self._sock:
                 raise ConnectionError("Client is not connected")
@@ -188,6 +190,8 @@ class BinnacleClient:
 
     def subscribe(self, topic: str, qos: int = 0) -> int:
         """Subscribe to topic filter."""
+        if not isinstance(qos, int) or qos not in (0, 1, 2):
+            raise ValueError("QoS must be 0, 1, or 2")
         with self._lock:
             if not self._connected or not self._sock:
                 raise ConnectionError("Client is not connected")
