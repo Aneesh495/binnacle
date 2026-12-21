@@ -168,3 +168,22 @@ class PublishCallbackTests(unittest.TestCase):
         self.deliver(client, "$SYS/broker")
         system.assert_called_once_with("$SYS/broker", b"payload")
         self.assertEqual(generic.call_count, 2)
+
+
+class OutgoingQosTests(unittest.TestCase):
+    def test_invalid_qos_is_not_serialized_or_assigned_a_packet_id(self):
+        client = BinnacleClient("fixture")
+        sock = Mock()
+        client._sock = sock
+        client._connected = True
+        for call in (lambda qos: client.publish("readings", b"sample", qos=qos),
+                     lambda qos: client.subscribe("readings", qos=qos)):
+            for qos in (-1, 3, 4):
+                with self.subTest(qos=qos):
+                    with self.assertRaisesRegex(ValueError, "QoS must be 0, 1, or 2"):
+                        call(qos)
+        sock.sendall.assert_not_called()
+        self.assertEqual(client.publish("readings", b"sample", qos=0), 0)
+        self.assertEqual(client.publish("readings", b"sample", qos=1), 1)
+        self.assertEqual(client.subscribe("readings", qos=2), 2)
+        self.assertEqual(sock.sendall.call_count, 3)
