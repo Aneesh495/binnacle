@@ -252,7 +252,13 @@ class BinnacleClient:
                 body = self._recv_exact(rem_len, sock)
 
                 if pkt_type == PacketType.PUBLISH:
-                    self._handle_publish(flags, body)
+                    packet_id = self._handle_publish(flags, body)
+                    if packet_id is not None:
+                        # A callback may disconnect or reconnect the client.
+                        # Only acknowledge on the connection that received it.
+                        with self._lock:
+                            if self._sock is sock and self._connected and self._running:
+                                sock.sendall(struct.pack("!BBH", PacketType.PUBACK << 4, 2, packet_id))
                 elif pkt_type == PacketType.PINGRESP:
                     pass  # Heartbeat ack received
                 elif pkt_type == PacketType.SUBACK:
@@ -272,21 +278,28 @@ class BinnacleClient:
                     except OSError:
                         pass
 
-    def _handle_publish(self, flags: int, body: bytes) -> None:
-        """Parse and dispatch inbound PUBLISH message."""
+    def _handle_publish(self, flags: int, body: bytes) -> Optional[int]:
+        """Dispatch an inbound PUBLISH and return its QoS 1 acknowledgement ID."""
         qos = (flags >> 1) & 0x03
         offset = 0
 
         topic, consumed = decode_string(body, offset)
         offset += consumed
 
+        packet_id = None
         if qos > 0:
-            offset += 2  # skip packet_id
+            if offset + 2 > len(body):
+                raise ValueError("Truncated PUBLISH packet identifier")
+            packet_id = struct.unpack_from("!H", body, offset)[0]
+            if packet_id == 0:
+                raise ValueError("Invalid PUBLISH packet identifier")
+            offset += 2
 
-        # Skip MQTT 5 properties
-        if offset < len(body):
-            props_len, c = decode_varint(body, offset)
-            offset += c + props_len
+        # CONNECT negotiates MQTT 5: even empty properties have a length byte.
+        props_len, c = decode_varint(body, offset)
+        offset += c + props_len
+        if offset > len(body):
+            raise ValueError("Truncated PUBLISH properties")
 
         payload = body[offset:]
 
@@ -312,6 +325,10 @@ class BinnacleClient:
                 def_cb(topic, payload)
             except Exception:
                 pass
+
+        # MQTT 5 section 3.4.2: success with no properties uses Remaining
+        # Length 2 and the received packet identifier. QoS 2 is separate.
+        return packet_id if qos == 1 else None
 
     def _keepalive_loop(self, sock: Optional[socket.socket] = None) -> None:
         """Send keepalives only for the connection that started this worker."""

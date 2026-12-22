@@ -187,3 +187,83 @@ class OutgoingQosTests(unittest.TestCase):
         self.assertEqual(client.publish("readings", b"sample", qos=1), 1)
         self.assertEqual(client.subscribe("readings", qos=2), 2)
         self.assertEqual(sock.sendall.call_count, 3)
+
+
+class InboundQosTests(unittest.TestCase):
+    def test_qos1_publish_sends_matching_ack_on_receiving_socket(self):
+        import socket
+        import threading
+        from binnacle_client.protocol import PublishPacket
+
+        client = BinnacleClient("fixture")
+        delivered = threading.Event()
+        payloads = []
+        def callback(topic, payload):
+            payloads.append((topic, payload))
+            delivered.set()
+        client.set_default_callback(callback)
+        local, peer = socket.socketpair()
+        peer.settimeout(1.0)
+        client._sock = local
+        client._running = client._connected = True
+        thread = threading.Thread(target=client._read_loop, args=(local,))
+        thread.start()
+        try:
+            peer.sendall(PublishPacket("readings", b"7", qos=1, packet_id=17).serialize())
+            self.assertTrue(delivered.wait(1.0))
+            ack = bytearray()
+            while len(ack) < 4:
+                chunk = peer.recv(4 - len(ack))
+                self.assertTrue(chunk)
+                ack.extend(chunk)
+            self.assertEqual(bytes(ack), b"\x40\x02\x00\x11")
+            self.assertEqual(payloads, [("readings", b"7")])
+        finally:
+            peer.close()
+            thread.join(timeout=2)
+            local.close()
+            self.assertFalse(thread.is_alive())
+
+    def test_qos0_does_not_send_ack(self):
+        import socket
+        import threading
+        from binnacle_client.protocol import PublishPacket
+
+        client = BinnacleClient("fixture")
+        delivered = threading.Event()
+        client.set_default_callback(lambda *_: delivered.set())
+        local, peer = socket.socketpair()
+        peer.settimeout(0.15)
+        client._sock = local
+        client._running = client._connected = True
+        thread = threading.Thread(target=client._read_loop, args=(local,))
+        thread.start()
+        try:
+            peer.sendall(PublishPacket("readings", b"7", qos=0).serialize())
+            self.assertTrue(delivered.wait(1.0))
+            with self.assertRaises(socket.timeout):
+                peer.recv(1)
+        finally:
+            peer.close()
+            thread.join(timeout=2)
+            local.close()
+            self.assertFalse(thread.is_alive())
+
+    def test_qos1_callback_reconnect_does_not_ack_on_replacement(self):
+        from binnacle_client.protocol import PublishPacket
+
+        client = BinnacleClient("fixture")
+        previous, replacement = Mock(), Mock()
+        packet = PublishPacket("readings", b"7", qos=1, packet_id=17).serialize()
+        previous.recv.side_effect = [packet[:1], packet[1:2], packet[2:]]
+        client._sock = previous
+        client._running = client._connected = True
+        def replace(*_):
+            client._sock = replacement
+        client.set_default_callback(replace)
+
+        client._read_loop(previous)
+        previous.sendall.assert_not_called()
+        replacement.sendall.assert_not_called()
+        self.assertIs(client._sock, replacement)
+        self.assertTrue(client._connected)
