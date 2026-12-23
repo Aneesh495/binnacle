@@ -53,6 +53,8 @@ def decode_varint(data: bytes, offset: int = 0) -> Tuple[int, int]:
     Decode Variable Byte Integer from bytes at given offset.
     Returns (value, bytes_consumed).
     """
+    if type(offset) is not int or not 0 <= offset <= len(data):
+        raise ValueError("Invalid variable byte integer offset")
     multiplier = 1
     value = 0
     consumed = 0
@@ -79,6 +81,8 @@ def encode_string(text: str) -> bytes:
 
 def decode_string(data: bytes, offset: int = 0) -> Tuple[str, int]:
     """Decode UTF-8 string with 2-byte length prefix."""
+    if type(offset) is not int or not 0 <= offset <= len(data):
+        raise ValueError("Invalid string offset")
     if offset + 2 > len(data):
         raise ValueError("Buffer underflow reading string length")
     length = struct.unpack_from("!H", data, offset)[0]

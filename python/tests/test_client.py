@@ -4,6 +4,17 @@ from unittest.mock import Mock, patch
 from binnacle_client.client import BinnacleClient
 
 
+class ProtocolOffsetTests(unittest.TestCase):
+    def test_invalid_offsets_cannot_read_from_end_or_coerce(self):
+        from binnacle_client.protocol import decode_string, decode_varint, encode_string
+        for decode, data in ((decode_varint, b"\x00\x01"), (decode_string, encode_string("x"))):
+            for offset in (-1, True, 0.5, len(data) + 1):
+                with self.subTest(decode=decode.__name__, offset=offset), self.assertRaises(ValueError):
+                    decode(data, offset)
+        self.assertEqual(decode_varint(b"prefix\x80\x01", 6), (128, 2))
+        self.assertEqual(decode_string(b"prefix" + encode_string("test"), 6), ("test", 6))
+
+
 class DisconnectTests(unittest.TestCase):
     def test_peer_disconnect_does_not_prevent_closing_local_socket(self):
         client = BinnacleClient("localhost")
