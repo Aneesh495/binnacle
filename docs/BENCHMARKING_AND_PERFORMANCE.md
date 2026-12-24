@@ -64,6 +64,24 @@ Representative benchmark execution on Apple M-series hardware (16 concurrent wor
 
 ---
 
+## Controlled publisher skew (Python SDK)
+
+```bash
+PYTHONPATH=python python3 python/bench/load_tester.py --clients 8 --count 32 --size 64 --hot-publisher-size 8192 --dry-run
+```
+
+The offline dry run does not connect to a broker. Each publisher sends the
+same number of messages, but worker 0 has much larger payloads: 256 planned
+messages and 276,480 payload bytes in total; the maximum/mean bytes ratio is
+7.585 while the message ratio remains 1.0. This is a controlled workload,
+not a measured throughput result. Remove `--dry-run` to send it to a broker
+you control (use `--host` and `--port`). Compare per-worker planned and
+completed payload bytes, not only message counts; failed calls are reported
+and make the benchmark exit nonzero. QoS 0 completion is a local SDK send,
+not a broker delivery acknowledgment or subscriber latency. Payload-byte
+counts exclude MQTT framing. The model bounds concurrency, payload size
+and total recorded latency samples.
+
 ## 5. System Tuning and Optimization Guide
 
 ### 5.1 Operating System Socket Buffers
