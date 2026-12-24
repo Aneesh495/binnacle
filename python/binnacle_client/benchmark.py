@@ -21,6 +21,8 @@ class PublisherResult:
     payload_bytes: int
     latencies_us: List[float]
     error: Optional[str] = None
+    attempted: int = 0
+    failed_elapsed_us: Optional[float] = None
 
 
 def plan_publishers(clients, messages, size, hot_size=None):
@@ -58,7 +60,12 @@ def run_publisher(plan, host, port, factory=BinnacleClient):
         topic = f"bench/worker/{plan.worker}"
         for _ in range(plan.messages):
             start = time.perf_counter()
-            client.publish(topic, payload, qos=0)
+            result.attempted += 1
+            try:
+                client.publish(topic, payload, qos=0)
+            except Exception:
+                result.failed_elapsed_us=(time.perf_counter()-start)*1e6
+                raise
             result.latencies_us.append((time.perf_counter() - start) * 1e6)
             result.completed += 1
             result.payload_bytes += plan.size
@@ -71,3 +78,26 @@ def run_publisher(plan, host, port, factory=BinnacleClient):
             if result.error is None:
                 result.error = str(error)
     return result
+
+def describe_results(plans,results):
+    """Account for observed unsuccessful attempts without inventing delivery.
+
+    Failed calls are terminal local failures, not confirmed delivery or a
+    completed-success latency. Unattempted planned calls have no measured
+    duration and are excluded rather than counted as zero.
+    """
+    if len(plans)!=len(results):
+        raise ValueError("benchmark result count differs from plan")
+    for p,r in zip(plans,results):
+        if not 0<=r.completed<=r.attempted<=p.messages or r.completed!=len(r.latencies_us) or (
+                r.attempted-r.completed!=int(r.failed_elapsed_us is not None)):
+            raise ValueError("inconsistent benchmark observation")
+    planned=sum(p.messages for p in plans)
+    successful=[value for r in results for value in r.latencies_us]
+    failed=[r.failed_elapsed_us for r in results if r.failed_elapsed_us is not None]
+    attempted=sum(r.attempted for r in results)
+    completed=len(successful)
+    return {"planned":planned,"attempted":attempted,"completed":completed,"failed":len(failed),
+            "not_attempted":planned-attempted,"completion_fraction":completed/planned if planned else None,
+            "success_mean_us":sum(successful)/completed if completed else None,
+            "failed_attempt_us":sum(failed),"observed_attempt_us":sum(successful)+sum(failed)}
