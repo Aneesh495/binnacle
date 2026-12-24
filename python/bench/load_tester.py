@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import time
 
-from binnacle_client.benchmark import describe_load, plan_publishers, run_publisher
+from binnacle_client.benchmark import describe_load, describe_results, plan_publishers, run_publisher
 
 
 def run_benchmark(host, port, clients, messages_per_client, payload_size,
@@ -28,6 +28,7 @@ def run_benchmark(host, port, clients, messages_per_client, payload_size,
         print(f"  Worker {p.worker}: {r.completed}/{p.messages} calls, {r.payload_bytes} payload bytes"
               + (f" (error: {r.error})" if r.error else ""))
     print(f"  Total published: {total_count}/{plan['messages']} messages")
+    print("  Local attempt accounting: "+json.dumps(describe_results(plans,results),sort_keys=True))
     print(f"  Payload bytes: {total_bytes}/{plan['payload_bytes']}")
     print(f"  Elapsed wall time: {elapsed:.3f} s")
     if elapsed:

@@ -43,3 +43,29 @@ class BenchmarkLoadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class BenchmarkObservationTests(unittest.TestCase):
+    def test_failed_slow_attempt_is_not_hidden_in_success_latency(self):
+        from unittest.mock import patch
+        from binnacle_client.benchmark import describe_results
+        plans=plan_publishers(1,4,8)
+        client=Mock()
+        client.publish.side_effect=[None,None,OSError("timeout")]
+        with patch("binnacle_client.benchmark.time.perf_counter",side_effect=[0, .000005, 1, 1.000005, 2, 2.1]):
+            result=run_publisher(plans[0],"localhost",1883,factory=lambda **kw:client)
+        report=describe_results(plans,[result])
+        self.assertEqual((report["attempted"],report["completed"],report["failed"],report["not_attempted"]),(3,2,1,1))
+        self.assertAlmostEqual(report["success_mean_us"],5.)
+        self.assertAlmostEqual(report["failed_attempt_us"],100000.)
+        self.assertAlmostEqual(report["observed_attempt_us"],100010.)
+        self.assertEqual(report["completion_fraction"],.5)
+
+    def test_connection_failure_discloses_no_attempts(self):
+        from binnacle_client.benchmark import describe_results
+        plans=plan_publishers(1,2,8)
+        client=Mock()
+        client.connect.side_effect=OSError("offline")
+        result=run_publisher(plans[0],"localhost",1883,factory=lambda **kw:client)
+        report=describe_results(plans,[result])
+        self.assertEqual((report["attempted"],report["failed"],report["not_attempted"]),(0,0,2))
+        self.assertIsNone(report["success_mean_us"])
