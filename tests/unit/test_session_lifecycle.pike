@@ -2,7 +2,10 @@
 // File: tests/unit/test_session_lifecycle.pike
 // Description: Unit tests for client session lifecycle, CleanStart semantics, and expiry.
 
-class MockActor {}
+class MockActor {
+    array(object) sent = ({});
+    void send_packet(object packet) { sent += ({packet}); }
+}
 
 int main() {
     object runner = TestFramework.TestRunner();
@@ -56,5 +59,41 @@ int main() {
         runner->assert_equal(sp3, 0, "CleanStart=1 must reset session_present=0");
     });
 
+    runner->test("QoS zero is not blocked by a full QoS one delivery window", lambda() {
+        object session = Binnacle.Session.Session("fixture", 300, 1);
+        object actor = MockActor();
+        session->attach_connection(actor);
+        session->dispatch_or_queue(Binnacle.Protocol.PublishPacket("fixture/a","first",1));
+        session->dispatch_or_queue(Binnacle.Protocol.PublishPacket("fixture/b","queued",1));
+        session->dispatch_or_queue(Binnacle.Protocol.PublishPacket("fixture/c","qos0",0));
+        runner->assert_equal(sizeof(actor->sent),2);
+        runner->assert_equal(actor->sent[1]->payload,"qos0");
+        runner->assert_equal(session->inflight_window->size(),1);
+        runner->assert_equal(session->offline_queue->size(),1);
+    });
+
+    runner->test("Clean session clears leases and adopts a new receive window", lambda() {
+        object mgr = Binnacle.Session.SessionManager(0);
+        object first = mgr->get_or_create_session("fixture", 1, 300, 1)[0];
+        first->packet_id_pool->acquire();
+        first->clear();
+        runner->assert_equal(first->packet_id_pool->active_count(),0);
+        array second = mgr->get_or_create_session("fixture", 1, 300, 4);
+        runner->assert_equal(second[1],0);
+        runner->assert_equal(second[0]->inflight_window->receive_maximum,4);
+    });
+
+    runner->test("Expired sessions cannot be resumed before the reaper runs", lambda() {
+        object mgr = Binnacle.Session.SessionManager(0);
+        object first = mgr->get_or_create_session("fixture", 1, 5, 3)[0];
+        first->attach_connection(MockActor());
+        first->detach_connection();
+        first->disconnected_at = time() - 10;
+        first->offline_queue->enqueue(Binnacle.Protocol.PublishPacket("fixture/a","stale",1));
+        array result = mgr->get_or_create_session("fixture",0,300,1);
+        runner->assert_equal(result[1],0);
+        runner->assert_equal(result[0]->offline_queue->size(),0);
+        runner->assert_equal(result[0]->inflight_window->receive_maximum,1);
+    });
     return runner->report();
 }

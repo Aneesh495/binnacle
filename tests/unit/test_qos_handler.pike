@@ -59,5 +59,29 @@ int main() {
         runner->assert_false(win->is_full());
     });
 
+    runner->test("Outbound acknowledgements must match QoS and handshake phase", lambda() {
+        object h = Binnacle.Engine.QoSHandler();
+        object pool = Binnacle.Engine.PacketIdPool();
+        object win = Binnacle.Engine.InflightWindow(3);
+        int p1 = pool->acquire();
+        int p2 = pool->acquire();
+        win->add(Binnacle.Types.InflightMessage(p1, 1, "fixture/a", "a"));
+        win->add(Binnacle.Types.InflightMessage(p2, 2, "fixture/b", "b"));
+        runner->assert_equal(h->handle_outbound_puback(Binnacle.Protocol.PubAckPacket(p2), win, pool), 0);
+        runner->assert_equal(h->handle_outbound_pubcomp(Binnacle.Protocol.PubCompPacket(p2), win, pool), 0);
+        runner->assert_equal(h->handle_outbound_pubrec(Binnacle.Protocol.PubRecPacket(p1),win)->reason_code,
+                             Binnacle.Constants.RC_PACKET_IDENTIFIER_NOT_FOUND);
+        runner->assert_true(pool->is_in_use(p1));
+        runner->assert_true(pool->is_in_use(p2));
+        runner->assert_equal(win->size(),2);
+        runner->assert_equal(h->handle_outbound_puback(Binnacle.Protocol.PubAckPacket(p1),win,pool),1);
+        runner->assert_equal(h->handle_outbound_pubrec(Binnacle.Protocol.PubRecPacket(p2),win)->reason_code,
+                             Binnacle.Constants.RC_SUCCESS);
+        runner->assert_equal(h->handle_outbound_pubrec(Binnacle.Protocol.PubRecPacket(p2),win)->reason_code,
+                             Binnacle.Constants.RC_SUCCESS);
+        runner->assert_equal(h->handle_outbound_pubcomp(Binnacle.Protocol.PubCompPacket(p2),win,pool),1);
+        runner->assert_equal(win->size(),0);
+        runner->assert_equal(pool->active_count(),0);
+    });
     return runner->report();
 }
