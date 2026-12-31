@@ -2,18 +2,33 @@
 
 > Distributed MQTT 5.0 telemetry broker, streaming event fabric, and edge message hypervisor in Pike.
 
-[![Build Status](https://img.shields.io/badge/build-passing-brightgreen.svg)]()
+[![Native checks](https://github.com/Aneesh495/binnacle/actions/workflows/native.yml/badge.svg)](https://github.com/Aneesh495/binnacle/actions/workflows/native.yml)
 [![Pike Version](https://img.shields.io/badge/pike-8.0+-blue.svg)]()
 [![MQTT Spec](https://img.shields.io/badge/OASIS%20MQTT-5.0%20%26%203.1.1-orange.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Binnacle is a distributed telemetry broker and stream engine built from the ground up in Pike. Designed for high-frequency industrial IoT, connected vehicle telematics, and edge computing environments, Binnacle implements full OASIS MQTT 5.0 and 3.1.1 wire compatibility, hierarchical radix trie topic routing, zero-copy QoS delivery state machines, append-only Write-Ahead Log (WAL) durability, inline stream analytics, and peer-to-peer cluster mesh replication.
+Binnacle implements telemetry-broker and stream-engine components in Pike, with separate C acceleration and Python SDK code. The native delivery suite verifies bounded offline queues, retained-message filter and lifetime semantics, and scoped outbound acknowledgement and session state transitions. Complete MQTT wire conformance, cluster and restart durability, and production throughput are not established by these tests.
+
+
+## Native delivery verification
+
+- [Bounded offline FIFO](docs/OFFLINE_FIFO.md)
+- [Retained-store matching and lifetime](docs/RETAINED_STORE.md)
+- [Outbound delivery and session lifecycle](docs/SESSION_DELIVERY.md)
+
+The native CI job runs the focused Pike suites on Ubuntu 24.04 using Pike
+8.0 release 1738, including independent FIFO and synthetic encoded-ACK tests.
+Run `python3 scripts/verify-pike-delivery-package.py dist/binnacle-pike-delivery-source.tar.gz`
+with Pike installed. CI checks exact source bytes and the manifest, reruns the
+five native suites in a detached directory, and verifies byte-identical repacking.
+The resulting Actions artifact is a focused source kit, not a full broker release.
+The C acceleration library and installed Python SDK use separate checks.
 
 ---
 
 ## Key Features
 
-- **OASIS MQTT 5.0 & 3.1.1 Native Engine:** Full protocol wire fidelity supporting User Properties, Reason Codes, Receive Maximum flow control, Topic Alias compression, and Session Expiry Intervals.
+- **MQTT Native Engine:** Packet and session components for User Properties, Reason Codes, Receive Maximum flow control, Topic Alias compression, and Session Expiry Intervals.
 - **Hierarchical Radix Trie Router:** Constant-depth topic trie resolving exact topics, single-level (`+`), and multi-level (`#`) wildcards with strict tenant `$SYS` system topic isolation.
 - **Shared Subscriptions:** Round-robin and sticky-hash load balancing across consumer subscriber pools (`$share/<group>/<filter>`).
 - **Resilient QoS State Machines:** End-to-end delivery pipelines for QoS 0 (at most once), QoS 1 (at least once with in-flight tracking), and QoS 2 (exactly once four-step handshake).
