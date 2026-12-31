@@ -10,6 +10,7 @@ void create(int|void _max) {
     if (receive_maximum <= 0) {
         receive_maximum = Binnacle.Constants.DEFAULT_RECEIVE_MAXIMUM;
     }
+    receive_maximum = min(receive_maximum, Binnacle.Constants.MAX_PACKET_ID);
     window = ([]);
     window_mutex = Thread.Mutex();
 }
@@ -47,6 +48,43 @@ object acknowledge(int pid) {
     }
     destruct(key);
     return msg;
+}
+
+//! Atomically release only the matching outbound QoS and phase.
+object acknowledge_matching(int pid, int qos, int minimum_state) {
+    Thread.MutexKey key = window_mutex->lock();
+    object message = window[pid];
+    if (!message || message->qos != qos || message->state < minimum_state) {
+        destruct(key);
+        return 0;
+    }
+    m_delete(window, pid);
+    destruct(key);
+    return message;
+}
+
+//! Accept PUBREC only for an existing QoS2 transfer. Duplicate PUBREC
+//! leaves a later state intact so the caller can repeat PUBREL.
+int accept_pubrec(int pid) {
+    Thread.MutexKey key = window_mutex->lock();
+    object message = window[pid];
+    if (!message || message->qos != Binnacle.Constants.QOS_2) {
+        destruct(key);
+        return 0;
+    }
+    if (message->state < 1) message->state = 1;
+    message->timestamp = time();
+    destruct(key);
+    return 1;
+}
+
+//! On resumption, keep existing leases and adopt the new peer limit.
+//! A smaller limit blocks additional QoS transfers until ACKs free slots.
+void reconfigure(int maximum) {
+    Thread.MutexKey key = window_mutex->lock();
+    receive_maximum = maximum > 0 ? min(maximum, Binnacle.Constants.MAX_PACKET_ID) :
+        Binnacle.Constants.DEFAULT_RECEIVE_MAXIMUM;
+    destruct(key);
 }
 
 //! Update state of an inflight message (e.g. from PUBREC received to PUBREL sent).

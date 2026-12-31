@@ -95,5 +95,45 @@ int main() {
         runner->assert_equal(result[0]->offline_queue->size(),0);
         runner->assert_equal(result[0]->inflight_window->receive_maximum,1);
     });
+    runner->test("Only a typed ACK from the current actor drains the next queued message", lambda() {
+        object session = Binnacle.Session.Session("fixture", 300, 1);
+        object actor = MockActor();
+        object stale = MockActor();
+        object handler = Binnacle.Engine.QoSHandler();
+        session->attach_connection(actor);
+        session->dispatch_or_queue(Binnacle.Protocol.PublishPacket("fixture/a","first",1));
+        session->dispatch_or_queue(Binnacle.Protocol.PublishPacket("fixture/b","second",1));
+        session->dispatch_or_queue(Binnacle.Protocol.PublishPacket("fixture/c","third",1));
+        int id = actor->sent[0]->packet_id;
+        runner->assert_equal(session->complete_outgoing(stale, handler, Binnacle.Protocol.PubAckPacket(id)),0);
+        runner->assert_equal(session->complete_outgoing(actor, handler, Binnacle.Protocol.PubCompPacket(id)),0);
+        runner->assert_equal(session->offline_queue->size(),2);
+        runner->assert_equal(session->complete_outgoing(actor, handler, Binnacle.Protocol.PubAckPacket(id)),1);
+        runner->assert_equal(actor->sent[1]->payload,"second");
+        runner->assert_equal(session->offline_queue->size(),1);
+        runner->assert_equal(session->inflight_window->size(),1);
+        runner->assert_equal(session->complete_outgoing(actor,handler,Binnacle.Protocol.PubAckPacket(id)),0);
+        runner->assert_equal(session->offline_queue->size(),1);
+        int second = actor->sent[1]->packet_id;
+        runner->assert_equal(session->complete_outgoing(actor,handler,Binnacle.Protocol.PubAckPacket(second)),1);
+        runner->assert_equal(actor->sent[2]->payload,"third");
+        runner->assert_equal(session->offline_queue->size(),0);
+    });
+
+    runner->test("Resume reconfigures the peer limit without erasing outstanding leases", lambda() {
+        object mgr = Binnacle.Session.SessionManager(0);
+        object session = mgr->get_or_create_session("fixture",1,300,3)[0];
+        object actor = MockActor();
+        session->attach_connection(actor);
+        session->dispatch_or_queue(Binnacle.Protocol.PublishPacket("fixture/a","a",1));
+        session->dispatch_or_queue(Binnacle.Protocol.PublishPacket("fixture/b","b",1));
+        session->detach_connection();
+        array resumed = mgr->get_or_create_session("fixture",0,300,1);
+        runner->assert_equal(resumed[1],1);
+        runner->assert_true(resumed[0] == session);
+        runner->assert_equal(session->inflight_window->receive_maximum,1);
+        runner->assert_equal(session->inflight_window->size(),2);
+        runner->assert_true(session->inflight_window->is_full());
+    });
     return runner->report();
 }

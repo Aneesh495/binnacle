@@ -73,7 +73,7 @@ void dispatch_or_queue(object pub_pkt) {
     Thread.MutexKey key = session_mutex->lock();
 
     if (is_active && current_actor) {
-        if (!inflight_window->is_full()) {
+        if (pub_pkt->qos == Binnacle.Constants.QOS_0 || !inflight_window->is_full()) {
             // Allocate packet ID if QoS > 0
             if (pub_pkt->qos > 0) {
                 int pid = packet_id_pool->acquire();
@@ -83,8 +83,9 @@ void dispatch_or_queue(object pub_pkt) {
                 );
                 inflight_window->add(inflight);
             }
+            object actor = current_actor;
             destruct(key);
-            current_actor->send_packet(pub_pkt);
+            actor->send_packet(pub_pkt);
             return;
         }
     }
@@ -96,7 +97,25 @@ void dispatch_or_queue(object pub_pkt) {
     destruct(key);
 }
 
-//! Flush offline queued messages after reconnection.
+//! Complete a typed terminal ACK from the currently attached actor.
+//! Only an accepted acknowledgement opens a window slot for queued work.
+int complete_outgoing(object actor, object handler, object ack) {
+    Thread.MutexKey key = session_mutex->lock();
+    if (!is_active || current_actor != actor) {
+        destruct(key);
+        return 0;
+    }
+    int accepted = 0;
+    if (ack->packet_type == Binnacle.Constants.PACKET_PUBACK)
+        accepted = handler->handle_outbound_puback(ack, inflight_window, packet_id_pool);
+    else if (ack->packet_type == Binnacle.Constants.PACKET_PUBCOMP)
+        accepted = handler->handle_outbound_pubcomp(ack, inflight_window, packet_id_pool);
+    destruct(key);
+    if (accepted) drain_offline_queue();
+    return accepted;
+}
+
+//! Flush offline queued messages after reconnection or valid terminal ACK.
 void drain_offline_queue() {
     Thread.MutexKey key = session_mutex->lock();
     if (!is_active || !current_actor) {
@@ -125,6 +144,7 @@ void drain_offline_queue() {
 void clear() {
     Thread.MutexKey key = session_mutex->lock();
     inflight_window->clear();
+    packet_id_pool = Binnacle.Engine.PacketIdPool();
     offline_queue->clear();
     subscriptions = ([]);
     will_message = 0;
