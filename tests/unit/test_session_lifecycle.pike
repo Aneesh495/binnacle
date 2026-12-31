@@ -7,6 +7,18 @@ class MockActor {
     void send_packet(object packet) { sent += ({packet}); }
 }
 
+class MemorySocket {
+    array(string) writes = ({});
+    void set_nonblocking(mixed read_cb, mixed write_cb, mixed close_cb) {}
+    int write(string data) { writes += ({data}); return sizeof(data); }
+}
+class MemoryBroker {
+    void record_bytes_received(int n) {}
+    void record_bytes_sent(int n) {}
+    void record_message_received() {}
+    void record_message_sent() {}
+}
+
 int main() {
     object runner = TestFramework.TestRunner();
     runner->start_suite("Client Session Lifecycle and Registry");
@@ -134,6 +146,27 @@ int main() {
         runner->assert_equal(session->inflight_window->receive_maximum,1);
         runner->assert_equal(session->inflight_window->size(),2);
         runner->assert_true(session->inflight_window->is_full());
+    });
+    runner->test("Encoded terminal acknowledgement reaches the actual ConnectionActor FIFO path", lambda() {
+        object socket = MemorySocket();
+        object actor = Binnacle.Engine.ConnectionActor(socket,MemoryBroker());
+        object session = Binnacle.Session.Session("wire-fixture",300,1);
+        actor->is_connected = 1;
+        actor->session = session;
+        session->attach_connection(actor);
+        session->dispatch_or_queue(Binnacle.Protocol.PublishPacket("local/a","first",1));
+        session->dispatch_or_queue(Binnacle.Protocol.PublishPacket("local/b","second",1));
+        runner->assert_equal(sizeof(socket->writes),1);
+        array first = Binnacle.Protocol.PacketParser.parse_packet(socket->writes[0],actor->protocol_version);
+        int id = first[0]->packet_id;
+        actor->read_callback(0,Binnacle.Protocol.PubCompPacket(id)->encode());
+        runner->assert_equal(sizeof(socket->writes),1);
+        actor->read_callback(0,Binnacle.Protocol.PubAckPacket(id)->encode());
+        runner->assert_equal(sizeof(socket->writes),2);
+        array second = Binnacle.Protocol.PacketParser.parse_packet(socket->writes[1],actor->protocol_version);
+        runner->assert_equal(second[0]->payload,"second");
+        runner->assert_equal(session->offline_queue->size(),0);
+        runner->assert_equal(session->inflight_window->size(),1);
     });
     return runner->report();
 }

@@ -89,7 +89,7 @@ object handle_outbound_pubrec(object rec_pkt, object inflight_window) {
 //! Completes the 4-step QoS 2 handshake and releases packet ID.
 int handle_outbound_pubcomp(object comp_pkt, object inflight_window, object id_pool) {
     int pid = comp_pkt->packet_id;
-    object msg = inflight_window->acknowledge(pid);
+    object msg = inflight_window->acknowledge_matching(pid, Binnacle.Constants.QOS_2, 1);
     if (msg) {
         id_pool->release(pid);
         return 1;
