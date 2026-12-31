@@ -70,3 +70,5 @@ jobs:
           pike8.0 --version
       - name: Run bounded offline FIFO tests
         run: pike8.0 -Msrc -Mtests tests/unit/test_offline_queue.pike
+      - name: Run native retained store tests
+        run: pike8.0 -Msrc -Mtests tests/unit/test_retained_store.pike

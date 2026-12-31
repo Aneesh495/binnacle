@@ -8,7 +8,7 @@ int main() {
     write("============================================================\n");
 
     array(string) test_suites = ({
-        // Unit test suites (14)
+        // Unit test suites (15)
         "tests/unit/test_varint.pike",
         "tests/unit/test_properties.pike",
         "tests/unit/test_packet_codec.pike",
@@ -17,6 +17,7 @@ int main() {
         "tests/unit/test_qos_handler.pike",
         "tests/unit/test_session_lifecycle.pike",
         "tests/unit/test_offline_queue.pike",
+        "tests/unit/test_retained_store.pike",
         "tests/unit/test_wal_storage.pike",
         "tests/unit/test_rule_engine.pike",
         "tests/unit/test_websocket_framing.pike",
