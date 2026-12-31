@@ -63,3 +63,33 @@ void hdr_reset(hdr_histogram_t* hist) {
     if (!hist) return;
     hdr_init(hist);
 }
+
+/* The cursor visits each bucket at most once for a sorted percentile vector. */
+int hdr_percentiles_sorted(const hdr_histogram_t* hist, const double* percentiles,
+                           uint64_t* values, size_t length) {
+    if (!hist || (length && (!percentiles || !values))) return -1;
+    for (size_t k = 0; k < length; k++) {
+        if (percentiles[k] != percentiles[k] ||
+            (k && percentiles[k] < percentiles[k - 1])) return -1;
+    }
+    size_t next = 0;
+    uint64_t accum = 0, lower = 0;
+    const size_t capacity = sizeof(hist->counts) / sizeof(hist->counts[0]);
+    for (size_t k = 0; k < length; k++) {
+        double p = percentiles[k];
+        if (hist->total_count == 0) { values[k] = 0; continue; }
+        if (p <= 0.0) { values[k] = hist->min_value; continue; }
+        if (p >= 100.0) { values[k] = hist->max_value; continue; }
+        long double target = (long double)p * hist->total_count / 100.0L;
+        while ((next == 0 || hist->counts[next - 1] == 0 ||
+                (long double)accum < target) && next < capacity) {
+            size_t i = next++;
+            accum += hist->counts[i];
+            lower = i < 32 ? i : ((uint64_t)(16 + i % 16) << (i / 16 - 1));
+        }
+        values[k] = (long double)accum >= target
+            ? (lower < hist->min_value ? hist->min_value : lower)
+            : hist->max_value;
+    }
+    return (int)next;
+}

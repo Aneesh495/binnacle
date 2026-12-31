@@ -215,10 +215,13 @@ int main(int argc, char** argv) {
     printf("\nBenchmark Completed in %.3f seconds:\n", elapsed_sec);
     printf("  Throughput   : %.2f msg/sec (%.2f MB/sec)\n", throughput_mps, throughput_mb);
     printf("  Total Sent   : %" PRIu64 " messages (%" PRIu64 " bytes)\n", total_sent, total_bytes);
-    printf("  Latency p50  : %" PRIu64 " us\n", hdr_value_at_percentile(&aggregate, 50.0));
-    printf("  Latency p90  : %" PRIu64 " us\n", hdr_value_at_percentile(&aggregate, 90.0));
-    printf("  Latency p95  : %" PRIu64 " us\n", hdr_value_at_percentile(&aggregate, 95.0));
-    printf("  Latency p99  : %" PRIu64 " us\n", hdr_value_at_percentile(&aggregate, 99.0));
+    const double quantiles[] = {50.0, 90.0, 95.0, 99.0};
+    uint64_t latency[4];
+    if (hdr_percentiles_sorted(&aggregate, quantiles, latency, 4) < 0) return 1;
+    printf("  Latency p50  : %" PRIu64 " us\n", latency[0]);
+    printf("  Latency p90  : %" PRIu64 " us\n", latency[1]);
+    printf("  Latency p95  : %" PRIu64 " us\n", latency[2]);
+    printf("  Latency p99  : %" PRIu64 " us\n", latency[3]);
     printf("  Latency Mean : %.2f us\n", hdr_mean(&aggregate));
     printf("  Latency Min  : %" PRIu64 " us\n", aggregate.min_value);
     printf("  Latency Max  : %" PRIu64 " us\n", aggregate.max_value);
