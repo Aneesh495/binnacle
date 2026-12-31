@@ -4,6 +4,9 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'docs/**'
+      - 'README.md'
+      - 'scripts/verify-pike-delivery-package.py'
       - 'c_src/**'
       - 'python/**'
       - 'pyproject.toml'
@@ -15,6 +18,9 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'docs/**'
+      - 'README.md'
+      - 'scripts/verify-pike-delivery-package.py'
       - 'c_src/**'
       - 'python/**'
       - 'pyproject.toml'
@@ -79,3 +85,10 @@ jobs:
           pike8.0 -Msrc -Mtests tests/unit/test_session_lifecycle.pike || status=1
           pike8.0 -Msrc -Mtests tests/regressions/test_bug_session_expiry_cleanup.pike || status=1
           exit "$status"
+      - name: Verify detached Pike delivery kit
+        run: python3 scripts/verify-pike-delivery-package.py dist/binnacle-pike-delivery-source.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binnacle-pike-delivery-source
+          path: dist/binnacle-pike-delivery-source.tar.gz
+          if-no-files-found: error
