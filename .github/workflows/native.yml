@@ -72,3 +72,10 @@ jobs:
         run: pike8.0 -Msrc -Mtests tests/unit/test_offline_queue.pike
       - name: Run native retained store tests
         run: pike8.0 -Msrc -Mtests tests/unit/test_retained_store.pike
+      - name: Run native session and QoS lifecycle tests
+        run: |
+          status=0
+          pike8.0 -Msrc -Mtests tests/unit/test_qos_handler.pike || status=1
+          pike8.0 -Msrc -Mtests tests/unit/test_session_lifecycle.pike || status=1
+          pike8.0 -Msrc -Mtests tests/regressions/test_bug_session_expiry_cleanup.pike || status=1
+          exit "$status"

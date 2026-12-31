@@ -104,7 +104,7 @@ private void _handle_packet(object pkt) {
 
         case Binnacle.Constants.PACKET_PUBACK:
             if (session) {
-                qos_handler->handle_outbound_puback(pkt, session->inflight_window, session->packet_id_pool);
+                session->complete_outgoing(this, qos_handler, pkt);
             }
             break;
 
@@ -123,7 +123,7 @@ private void _handle_packet(object pkt) {
 
         case Binnacle.Constants.PACKET_PUBCOMP:
             if (session) {
-                qos_handler->handle_outbound_pubcomp(pkt, session->inflight_window, session->packet_id_pool);
+                session->complete_outgoing(this, qos_handler, pkt);
             }
             break;
 

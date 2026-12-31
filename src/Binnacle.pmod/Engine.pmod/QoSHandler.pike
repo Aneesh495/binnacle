@@ -65,7 +65,7 @@ object handle_inbound_pubrel(object rel_pkt, int proto_ver) {
 //! Process incoming PUBACK for outgoing QoS 1 flow.
 int handle_outbound_puback(object ack_pkt, object inflight_window, object id_pool) {
     int pid = ack_pkt->packet_id;
-    object msg = inflight_window->acknowledge(pid);
+    object msg = inflight_window->acknowledge_matching(pid, Binnacle.Constants.QOS_1, 0);
     if (msg) {
         id_pool->release(pid);
         return 1;
@@ -77,14 +77,11 @@ int handle_outbound_puback(object ack_pkt, object inflight_window, object id_poo
 //! Transitions inflight state to PUBREL sent, returns PUBREL packet to send to subscriber.
 object handle_outbound_pubrec(object rec_pkt, object inflight_window) {
     int pid = rec_pkt->packet_id;
-    object msg = inflight_window->get(pid);
-
-    if (!msg) {
+    if (!inflight_window->accept_pubrec(pid)) {
         // Packet ID not found in inflight window, send PUBREL with error or ignore
         return Binnacle.Protocol.PubRelPacket(pid, Binnacle.Constants.RC_PACKET_IDENTIFIER_NOT_FOUND);
     }
 
-    inflight_window->update_state(pid, 1); // State 1: PUBREC received, PUBREL pending
     return Binnacle.Protocol.PubRelPacket(pid, Binnacle.Constants.RC_SUCCESS);
 }
 
@@ -92,7 +89,7 @@ object handle_outbound_pubrec(object rec_pkt, object inflight_window) {
 //! Completes the 4-step QoS 2 handshake and releases packet ID.
 int handle_outbound_pubcomp(object comp_pkt, object inflight_window, object id_pool) {
     int pid = comp_pkt->packet_id;
-    object msg = inflight_window->acknowledge(pid);
+    object msg = inflight_window->acknowledge_matching(pid, Binnacle.Constants.QOS_2, 1);
     if (msg) {
         id_pool->release(pid);
         return 1;

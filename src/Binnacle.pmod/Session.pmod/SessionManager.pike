@@ -22,6 +22,8 @@ array(mixed) get_or_create_session(string cid, int clean_start, int expiry_inter
     if (has_index(sessions, cid)) {
         object existing = sessions[cid];
 
+        int expired = existing->is_expired();
+
         // Session takeover check: terminate prior active connection if still connected
         if (existing->is_active && existing->current_actor) {
             Binnacle.Utils.Logger.info("session", sprintf("Session takeover for client %s", cid));
@@ -30,16 +32,17 @@ array(mixed) get_or_create_session(string cid, int clean_start, int expiry_inter
             );
         }
 
-        if (clean_start) {
-            // CleanStart=1: Discard existing session state
+        if (clean_start || expired) {
+            // A clean or already expired session cannot resume old leases.
             existing->clear();
-            sess = existing;
-            sess->session_expiry_interval = expiry_interval;
+            sess = .Session(cid, expiry_interval, rx_max);
+            sessions[cid] = sess;
             session_present = 0;
         } else {
             // CleanStart=0: Resume existing session
             sess = existing;
             sess->session_expiry_interval = expiry_interval;
+            sess->inflight_window->reconfigure(rx_max);
             session_present = 1;
         }
     } else {
