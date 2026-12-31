@@ -45,5 +45,33 @@ int main() {
         runner->assert_equal(store->count(), 0);
         runner->assert_equal(sizeof(store->match("#")), 0);
     });
+    runner->test("Literal expiry boundaries and snapshot timestamps", lambda() {
+        int expiry = Binnacle.Constants.PROP_MESSAGE_EXPIRY_INTERVAL;
+        object store = Binnacle.Router.RetainedStore();
+        store->put("fixture/ttl", "timed", 1, ([expiry:10]), 100);
+        store->put("fixture/static", "stable", 0, ([]), 100);
+        runner->assert_equal(store->get("fixture/ttl",100)->properties[expiry],10);
+        runner->assert_equal(store->get("fixture/ttl",109)->properties[expiry],1);
+        array(object) persisted = store->to_array(109);
+        runner->assert_equal(sizeof(persisted),2);
+        runner->assert_equal(persisted[1]->topic,"fixture/ttl");
+        runner->assert_equal(persisted[1]->timestamp,100);
+        runner->assert_equal(persisted[1]->properties[expiry],10);
+        runner->assert_equal(store->count(109),2);
+        runner->assert_null(store->get("fixture/ttl",110));
+        runner->assert_true(equal(topics(store->match("fixture/#",110)),({"fixture/static"})));
+        runner->assert_equal(store->count(10000),1);
+        runner->assert_equal(store->put("fixture/static","",0,([]),10000),-1);
+        runner->assert_equal(store->count(10000),0);
+    });
+
+    runner->test("Invalid retained records fail before changing state", lambda() {
+        object store = Binnacle.Router.RetainedStore();
+        int expiry = Binnacle.Constants.PROP_MESSAGE_EXPIRY_INTERVAL;
+        runner->assert_throws(lambda(){store->put("x/#","bad",1);});
+        runner->assert_throws(lambda(){store->put("x/one","bad",3);});
+        runner->assert_throws(lambda(){store->put("x/one","bad",1,([expiry:-1]));});
+        runner->assert_equal(store->count(),0);
+    });
     return runner->report();
 }

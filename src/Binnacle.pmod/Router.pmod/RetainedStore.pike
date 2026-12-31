@@ -1,7 +1,7 @@
 // Binnacle: Distributed MQTT 5.0 Telemetry Broker and Message Fabric
 // Retained Message Store and Topic Matching Engine
 
-mapping(string:object) retained_messages; // topic -> RetainedMessage
+private mapping(string:object) retained_messages;
 Thread.Mutex store_mutex;
 
 void create() {
@@ -9,116 +9,131 @@ void create() {
     store_mutex = Thread.Mutex();
 }
 
-//! Store or delete a retained message.
-//! An empty payload signals deletion of the retained message on that topic.
-int put(string topic, string payload, int qos, mapping(int:mixed)|void props) {
-    Thread.MutexKey key = store_mutex->lock();
+//! Store or delete a retained message. A zero lifetime is an immediate
+//! expiry, including replacement of a previously retained message.
+int put(string topic, string payload, int qos, mapping(int:mixed)|void props, int|void now) {
+    if (!Binnacle.Utils.StringUtil.is_valid_topic_name(topic))
+        error("Invalid retained topic name.\n");
+    if (qos < 0 || qos > 2) error("Invalid retained QoS.\n");
+    int expiry = Binnacle.Constants.PROP_MESSAGE_EXPIRY_INTERVAL;
+    mapping(int:mixed) owned = copy_value(props || ([]));
+    if (has_index(owned, expiry) &&
+        (!intp(owned[expiry]) || owned[expiry] < 0 || owned[expiry] > 0xffffffff))
+        error("Invalid retained message expiry interval.\n");
+    int timestamp = zero_type(now) ? time() : now;
 
-    if (!payload || sizeof(payload) == 0) {
-        // Zero-length payload deletes existing retained message
-        if (has_index(retained_messages, topic)) {
-            m_delete(retained_messages, topic);
-            destruct(key);
-            return -1; // Deleted
-        }
+    Thread.MutexKey key = store_mutex->lock();
+    if (!sizeof(payload) || (has_index(owned, expiry) && !owned[expiry])) {
+        int existed = has_index(retained_messages, topic);
+        m_delete(retained_messages, topic);
         destruct(key);
-        return 0;
+        return existed ? -1 : 0;
     }
-
-    object msg = Binnacle.Types.RetainedMessage(topic, payload, qos, props);
-    retained_messages[topic] = msg;
+    retained_messages[topic] = Binnacle.Types.RetainedMessage(topic, payload, qos, owned, timestamp);
     destruct(key);
-    return 1; // Stored
+    return 1;
 }
 
-//! Retrieve retained message for exact topic.
-object get(string topic) {
+private int remaining(object message, int now) {
+    return message->properties[Binnacle.Constants.PROP_MESSAGE_EXPIRY_INTERVAL] -
+        max(0, now - message->timestamp);
+}
+
+private int expired(object message, int now) {
+    return has_index(message->properties, Binnacle.Constants.PROP_MESSAGE_EXPIRY_INTERVAL) &&
+        remaining(message, now) <= 0;
+}
+
+// A caller never receives the stored mutable object or property map.
+// Delivery copies expose remaining expiry; snapshot copies preserve the
+// stored timestamp and original interval for a future persistence layer.
+private object snapshot(object message, int now, int delivery) {
+    mapping(int:mixed) properties = copy_value(message->properties);
+    int timestamp = message->timestamp;
+    int expiry = Binnacle.Constants.PROP_MESSAGE_EXPIRY_INTERVAL;
+    if (delivery && has_index(properties, expiry)) {
+        properties[expiry] = max(0, remaining(message, now));
+        timestamp = max(now, timestamp);
+    }
+    return Binnacle.Types.RetainedMessage(message->topic, message->payload, message->qos, properties, timestamp);
+}
+
+private void prune(int now) {
+    foreach (indices(retained_messages), string name) {
+        if (expired(retained_messages[name], now)) m_delete(retained_messages, name);
+    }
+}
+
+object get(string topic, int|void now) {
+    int clock = zero_type(now) ? time() : now;
     Thread.MutexKey key = store_mutex->lock();
-    object msg = 0;
-    if (has_index(retained_messages, topic)) {
-        msg = retained_messages[topic];
+    object message = retained_messages[topic];
+    if (message && expired(message, clock)) {
+        m_delete(retained_messages, topic);
+        message = 0;
     }
+    object result = message ? snapshot(message, clock, 1) : 0;
     destruct(key);
-    return msg;
+    return result;
 }
 
-//! Delete retained message on topic.
 int delete_topic(string topic) {
     Thread.MutexKey key = store_mutex->lock();
-    int removed = 0;
-    if (has_index(retained_messages, topic)) {
-        m_delete(retained_messages, topic);
-        removed = 1;
-    }
+    int removed = has_index(retained_messages, topic);
+    m_delete(retained_messages, topic);
     destruct(key);
     return removed;
 }
 
-//! Find all retained messages that match a subscription topic filter.
-array(object) match(string filter) {
+//! Find nonexpired retained messages in stable topic order.
+array(object) match(string filter, int|void now) {
+    if (!Binnacle.Utils.StringUtil.is_valid_topic_filter(filter)) return ({});
+    int clock = zero_type(now) ? time() : now;
     Thread.MutexKey key = store_mutex->lock();
+    prune(clock);
+    array(string) names = indices(retained_messages);
+    sort(names);
     array(object) matched = ({});
-
-    foreach (values(retained_messages), object msg) {
-        if (_topic_matches_filter(msg->topic, filter)) {
-            matched += ({ msg });
-        }
+    foreach (names, string name) {
+        if (_topic_matches_filter(name, filter))
+            matched += ({snapshot(retained_messages[name], clock, 1)});
     }
-
     destruct(key);
     return matched;
 }
 
-//! Validate if an exact topic matches a filter with wildcards.
 private int _topic_matches_filter(string topic, string filter) {
-    if (topic == filter) return 1;
-    if (filter == "#") {
-        // Root '#' does not match '$' system topics
-        return !(sizeof(topic) > 0 && topic[0] == '$');
+    array(string) ts = topic / "/";
+    array(string) fs = filter / "/";
+    // A leading wildcard does not include system topics. A literal first
+    // level such as $SYS is allowed.
+    if (sizeof(topic) && topic[0] == '$' && (fs[0] == "+" || fs[0] == "#")) return 0;
+    for (int i = 0; i < sizeof(fs); i++) {
+        if (fs[i] == "#") return 1; // validated terminal wildcard
+        if (i >= sizeof(ts) || (fs[i] != "+" && fs[i] != ts[i])) return 0;
     }
-
-    array(string) top_segs = topic / "/";
-    array(string) flt_segs = filter / "/";
-
-    int top_len = sizeof(top_segs);
-    int flt_len = sizeof(flt_segs);
-
-    int i = 0;
-    while (i < flt_len) {
-        string f_seg = flt_segs[i];
-
-        if (f_seg == "#") {
-            // Must be at end; matches everything remaining
-            return 1;
-        }
-
-        if (i >= top_len) {
-            return 0; // Filter longer than topic
-        }
-
-        string t_seg = top_segs[i];
-        if (f_seg != "+" && f_seg != t_seg) {
-            return 0;
-        }
-
-        i++;
-    }
-
-    return i == top_len;
+    return sizeof(fs) == sizeof(ts);
 }
 
-//! Return total count of retained messages in store.
-int count() {
+int count(int|void now) {
+    int clock = zero_type(now) ? time() : now;
     Thread.MutexKey key = store_mutex->lock();
-    int c = sizeof(retained_messages);
+    prune(clock);
+    int count = sizeof(retained_messages);
     destruct(key);
-    return c;
+    return count;
 }
 
-//! Export all retained messages as an array for snapshotting.
-array(object) to_array() {
+//! Export detached originals for snapshotting.
+array(object) to_array(int|void now) {
+    int clock = zero_type(now) ? time() : now;
     Thread.MutexKey key = store_mutex->lock();
-    array(object) all = values(retained_messages);
+    prune(clock);
+    array(string) names = indices(retained_messages);
+    sort(names);
+    array(object) result = map(names, lambda(string name) {
+        return snapshot(retained_messages[name], clock, 0);
+    });
     destruct(key);
-    return all;
+    return result;
 }
