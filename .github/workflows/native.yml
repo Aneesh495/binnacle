@@ -2,6 +2,8 @@ name: Binnacle native checks
 on:
   pull_request:
     paths:
+      - 'src/**'
+      - 'tests/**'
       - 'c_src/**'
       - 'python/**'
       - 'pyproject.toml'
@@ -11,6 +13,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'src/**'
+      - 'tests/**'
       - 'c_src/**'
       - 'python/**'
       - 'pyproject.toml'
@@ -50,3 +54,19 @@ jobs:
           cd "$RUNNER_TEMP"
           PYTHONPATH="$RUNNER_TEMP/sdk" python3 -c 'import binnacle_client; from importlib.metadata import version; assert version("binnacle-mqtt-sdk") == binnacle_client.__version__'
           PYTHONPATH="$RUNNER_TEMP/sdk" python3 -m unittest discover -s sdk-tests -v
+
+  pike-offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install native Pike compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y pike8.0-core
+          pike8.0 --version
+      - name: Run bounded offline FIFO tests
+        run: pike8.0 -Msrc -Mtests tests/unit/test_offline_queue.pike
