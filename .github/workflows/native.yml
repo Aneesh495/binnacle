@@ -87,8 +87,74 @@ jobs:
           exit "$status"
       - name: Verify detached Pike delivery kit
         run: python3 scripts/verify-pike-delivery-package.py dist/binnacle-pike-delivery-source.tar.gz
+      - name: Bind verified archive to source commit
+        run: |
+          cd dist
+          sha256sum binnacle-pike-delivery-source.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          git rev-parse HEAD > SOURCE-COMMIT
       - uses: actions/upload-artifact@v4
         with:
           name: binnacle-pike-delivery-source
-          path: dist/binnacle-pike-delivery-source.tar.gz
+          path: |
+            dist/binnacle-pike-delivery-source.tar.gz
+            dist/SHA256SUMS
+            dist/SOURCE-COMMIT
           if-no-files-found: error
+
+  release-pike-delivery-preview:
+    # Publish this reviewed source kit once, not on every maintenance push.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'Publish the verified Pike delivery source preview')
+    needs: [native, pike-offline]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: binnacle-pike-delivery-source
+          path: release-input
+      - name: Validate archive and publish scoped source preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -eu
+          cd release-input
+          test "$(cat SOURCE-COMMIT)" = "$GITHUB_SHA"
+          test "$(wc -l < SHA256SUMS)" = 1
+          sha256sum -c SHA256SUMS
+          tag=v1.0.0-pike-delivery-source-preview.1
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace or retarget it."
+            exit 1
+          fi
+          count=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq 'length')
+          if [ "$count" = 0 ]; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.type')" = commit
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object.sha')" = "$GITHUB_SHA"
+          printf 'Verified source commit %s.\n\n' "$GITHUB_SHA" > release-notes.md
+          cat >> release-notes.md <<'EOF'
+          Native Pike 8.0 source kit for bounded offline FIFO, retained-store,
+          session and QoS lifecycle behavior. This is not the Python SDK
+          preview and is not a production broker binary. The native workflow
+          rebuilt the archive byte-for-byte from a detached extraction and
+          executed the included delivery tests before publication.
+          Verify the download using `sha256sum -c SHA256SUMS`, extract it,
+          and run `python3 scripts/verify-pike-delivery-package.py /tmp/rebuilt.tar.gz`
+          from inside the extracted directory with Pike 8.0 and Python 3 installed.
+          EOF
+          gh release create "$tag" --repo "$GH_REPO" --verify-tag --prerelease \
+            --title "Binnacle Pike delivery source preview" --notes-file release-notes.md \
+            binnacle-pike-delivery-source.tar.gz SHA256SUMS SOURCE-COMMIT
+          mkdir -p "$RUNNER_TEMP/release-check"
+          gh release download "$tag" --repo "$GH_REPO" --dir "$RUNNER_TEMP/release-check"
+          cmp SHA256SUMS "$RUNNER_TEMP/release-check/SHA256SUMS"
+          cmp SOURCE-COMMIT "$RUNNER_TEMP/release-check/SOURCE-COMMIT"
+          cmp binnacle-pike-delivery-source.tar.gz "$RUNNER_TEMP/release-check/binnacle-pike-delivery-source.tar.gz"
+          cd "$RUNNER_TEMP/release-check"
+          sha256sum -c SHA256SUMS
